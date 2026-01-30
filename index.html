@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>圖書館自助借書機</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+        body { 
+            padding: 16px; 
+            max-width: 600px; 
+            margin: 0 auto; 
+            background: #f9fafb; 
+        }
+        /* 主按鈕容器 */
+        .btn-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+            gap: 16px;
+            margin: 24px 0;
+        }
+        .main-btn {
+            padding: 20px 0;
+            border: none;
+            border-radius: 8px;
+            font-size: 18px;
+            color: #fff;
+            background: #3b82f6;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .main-btn:hover { background: #2563eb; }
+        /* 頁面容器 */
+        .page {
+            background: #fff;
+            padding: 24px;
+            border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            margin-bottom: 24px;
+        }
+        .hidden { display: none; }
+        /* 通用元素 */
+        h2 { 
+            text-align: center; 
+            color: #1e293b;
+            margin-bottom: 16px;
+            font-size: 22px;
+        }
+        h3 { 
+            color: #1e293b;
+            margin-bottom: 16px;
+            font-size: 18px;
+        }
+        input {
+            width: 100%;
+            padding: 12px;
+            margin: 8px 0;
+            border: 1px solid #e2e8f0;
+            border-radius: 4px;
+            font-size: 16px;
+        }
+        label { 
+            color: #64748b;
+            font-size: 14px;
+        }
+        .btn {
+            padding: 12px;
+            border: none;
+            border-radius: 4px;
+            font-size: 16px;
+            color: #fff;
+            cursor: pointer;
+            width: 100%;
+            margin-top: 12px;
+        }
+        .btn-primary { background: #10b981; }
+        .btn-secondary { background: #64748b; }
+        .btn-warning { background: #f59e0b; }
+        /* 表格 */
+        .book-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 16px 0;
+            font-size: 14px;
+        }
+        .book-table th, .book-table td {
+            border: 1px solid #e2e8f0;
+            padding: 12px;
+            text-align: left;
+        }
+        .book-table th {
+            background: #f1f5f9;
+            color: #1e293b;
+        }
+        .overdue {
+            color: #ef4444;
+            font-weight: 500;
+        }
+        .tip { 
+            color: #ef4444;
+            font-size: 14px;
+            margin: 8px 0;
+        }
+        .success { 
+            color: #10b981;
+            font-size: 14px;
+            margin: 8px 0;
+        }
+        .scan-area {
+            padding: 20px;
+            border: 2px dashed #3b82f6;
+            border-radius: 4px;
+            text-align: center;
+            margin: 16px 0;
+            color: #3b82f6;
+            cursor: pointer;
+        }
+    </style>
+    <!-- 依赖库 -->
+    <script src="https://cdn.bootcdn.net/ajax/libs/jsQR/1.4.0/jsQR.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/12.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-compat.js"></script>
+</head>
+<body>
+    <!-- 1. 主介面 -->
+    <div id="page-main" class="page">
+        <h2>圖書自助服務</h2>
+        <div class="btn-grid">
+            <button class="main-btn" onclick="goPage('page-borrow-pre')">借書</button>
+            <button class="main-btn" onclick="goPage('page-mybooks-pre')">我的借書</button>
+            <button class="main-btn" onclick="goPage('page-return')">還書</button>
+            <button class="main-btn" onclick="goPage('page-search')">找書</button>
+        </div>
+    </div>
+
+    <!-- 2. 登錄介面 -->
+    <div id="page-login" class="page hidden">
+        <h3>帳戶登錄</h3>
+        <label>帳戶名</label>
+        <input type="text" id="login-username" placeholder="輸入帳戶名">
+        <label>密碼</label>
+        <input type="password" id="login-pwd" placeholder="輸入密碼">
+        <div class="tip" id="login-tip"></div>
+        <button class="btn btn-primary" onclick="login()">登錄</button>
+        <button class="btn btn-secondary" onclick="backToMain()">返回</button>
+        <p style="margin-top:12px; text-align:center; font-size:14px; color:#64748b;">
+            無帳戶？<span onclick="goPage('page-register')" style="color:#3b82f6; cursor:pointer;">註冊</span>
+        </p>
+    </div>
+
+    <!-- 3. 註冊介面 -->
+    <div id="page-register" class="page hidden">
+        <h3>帳戶註冊</h3>
+        <label>設定帳戶名</label>
+        <input type="text" id="reg-username" placeholder="自訂帳戶名">
+        <label>設定密碼</label>
+        <input type="password" id="reg-pwd" placeholder="自訂密碼">
+        <div class="tip" id="reg-tip"></div>
+        <button class="btn btn-primary" onclick="register()">完成註冊</button>
+        <button class="btn btn-secondary" onclick="goPage('page-login')">返回登錄</button>
+    </div>
+
+    <!-- 4. 借書介面 -->
+    <div id="page-borrow" class="page hidden">
+        <h3>借書</h3>
+        <div class="scan-area" onclick="scanBarcode()">
+            掃描條形碼<br>（測試書ISBN：1145140000000）
+        </div>
+        <input type="text" id="book-isbn" placeholder="手動輸入ISBN">
+        <button class="btn btn-primary" onclick="getBookInfo()">查詢書籍</button>
+        
+        <div id="book-info" class="hidden" style="margin:16px 0; padding:12px; border:1px solid #e2e8f0; border-radius:4px;">
+            <p>書名：<span id="book-name"></span></p>
+            <p>ISBN：<span id="book-isbn-show"></span></p>
+            <p style="font-size:14px; color:#64748b; margin:8px 0;">借書期限：2週（逾期每日罰款0.5$）</p>
+            <button class="btn btn-primary" onclick="confirmBorrow()">確認借書</button>
+        </div>
+        <button class="btn btn-secondary" onclick="backToMain()">返回</button>
+    </div>
+
+    <!-- 5. 我的借書介面 -->
+    <div id="page-mybooks" class="page hidden">
+        <h3>我的借書</h3>
+        <table class="book-table" id="my-books-table">
+            <thead>
+                <tr>
+                    <<th>書名</</th>
+                    <<th>ISBN</</th>
+                    <<th>借書日</</th>
+                    <<th>到期日</</th>
+                    <<th>剩余時間</</th>
+                    <<th>罰款</</th>
+                </tr>
+            </thead>
+            <tbody id="my-books-body">
+                <tr><td colspan="6" style="text-align:center; color:#64748b;">尚未借書</td></tr>
+            </tbody>
+        </table>
+        <button class="btn btn-secondary" onclick="backToMain()">返回</button>
+    </div>
+
+    <!-- 6. 還書介面（簡化版） -->
+    <div id="page-return" class="page hidden">
+        <h3>還書</h3>
+        <table class="book-table" id="return-books-table">
+            <thead>
+                <tr>
+                    <<th>書名</</th>
+                    <<th>ISBN</</th>
+                    <<th>狀態</</th>
+                    <<th>操作</</th>
+                </tr>
+            </thead>
+            <tbody id="return-books-body">
+                <tr><td colspan="4" style="text-align:center; color:#64748b;">無未還書籍</td></tr>
+            </tbody>
+        </table>
+        <button class="btn btn-secondary" onclick="backToMain()">返回</button>
+    </div>
+
+    <!-- 7. 尋找書籍介面 -->
+    <div id="page-search" class="page hidden">
+        <h3>找書</h3>
+        <input type="text" id="search-key" placeholder="輸入書名/ISBN">
+        <button class="btn btn-primary" onclick="searchBook()">搜尋</button>
+        <table class="book-table" id="search-result-table" style="margin-top:16px;">
+            <thead>
+                <tr>
+                    <<th>書名</</th>
+                    <<th>ISBN</</th>
+                    <<th>狀態</</th>
+                </tr>
+            </thead>
+            <tbody id="search-result-body">
+                <tr><td colspan="3" style="text-align:center; color:#64748b;">請輸入搜尋內容</td></tr>
+            </tbody>
+        </table>
+        <button class="btn btn-secondary" onclick="backToMain()">返回</button>
+    </div>
+
+<script>
+    // Firebase配置
+    const firebaseConfig = {
+        apiKey: "AIzaSyC036Ilq6kNEqAJT7yN_ug1Ne337C2NV3g",
+        authDomain: "library-self-service.firebaseapp.com",
+        projectId: "library-self-service",
+        storageBucket: "library-self-service.firebasestorage.app",
+        messagingSenderId: "1047162684656",
+        appId: "1:1047162684656:web:2390be177c3d336d9fee35",
+        measurementId: "G-RLE927KN9B"
+    };
+    const app = firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore(app);
+    let currentUser = null;
+    let targetPage = "";
+    const BORROW_DAYS = 14;
+    const OVERDUE_FEE_PER_DAY = 0.5;
+
+    // 初始化測試書籍
+    db.collection("books").doc("1145140000000").get().then(doc => {
+        if (!doc.exists) {
+            db.collection("books").doc("1145140000000").set({
+                name: "測試書",
+                isbn: "1145140000000",
+                status: "可借閱"
+            });
+        }
+    });
+
+    // 頁面跳轉
+    window.goPage = function(pageId) {
+        if (pageId.match(/pre$/)) {
+            currentUser ? showPage(pageId.replace('-pre','')) : (targetPage=pageId, showPage('page-login'));
+        } else {
+            currentUser || pageId === 'page-login' || pageId === 'page-register' ? showPage(pageId) : (targetPage=pageId, showPage('page-login'));
+        }
+    }
+    function showPage(pageId) {
+        document.querySelectorAll('.page').forEach(p => p.classList.add('hidden'));
+        document.getElementById(pageId).classList.remove('hidden');
+        if (pageId === 'page-mybooks' && currentUser) getMyBooks();
+        if (pageId === 'page-return' && currentUser) loadUnreturnedBooks();
+    }
+    window.backToMain = function() { 
+        currentUser = null;
+        showPage("page-main"); 
+    }
+
+    // 註冊
+    window.register = function() {
+        const uname = document.getElementById("reg-username").value.trim();
+        const pwd = document.getElementById("reg-pwd").value.trim();
+        const tip = document.getElementById("reg-tip");
+        if (!uname || !pwd) { tip.textContent = "帳戶名/密碼不可為空"; return; }
+        
+        db.collection("users").doc(uname).get().then(doc => {
+            if (doc.exists) { tip.textContent = "帳戶已存在"; }
+            else {
+                db.collection("users").doc(uname).set({
+                    username: uname,
+                    password: pwd,
+                    borrowedBooks: [],
+                    maxBorrow: 3,
+                    overdueFees: 0
+                }).then(() => {
+                    tip.className = "success";
+                    tip.textContent = "註冊成功，請登錄";
+                });
+            }
+        });
+    }
+
+    // 登錄
+    window.login = function() {
+        const uname = document.getElementById("login-username").value.trim();
+        const pwd = document.getElementById("login-pwd").value.trim();
+        const tip = document.getElementById("login-tip");
+        if (!uname || !pwd) { tip.textContent = "帳戶名/密碼不可為空"; return; }
+
+        db.collection("users").doc(uname).get().then(doc => {
+            if (!doc.exists) { tip.textContent = "帳戶不存在"; }
+            else if (doc.data().password !== pwd) { tip.textContent = "密碼錯誤"; }
+            else {
+                currentUser = uname;
+                const target = targetPage.replace('-pre','');
+                showPage(target || "page-main");
+            }
+        });
+    }
+
+    // 借書掃描
+    window.scanBarcode = function() {
+        if (typeof jsQR === 'undefined') { alert("掃描庫加載失敗"); return; }
+        const video = document.createElement('video');
+        video.style.display = 'none';
+        document.body.appendChild(video);
+        
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
+            .then(stream => {
+                video.srcObject = stream;
+                video.play();
+                const canvas = document.createElement('canvas');
+                const ctx = canvas.getContext('2d');
+                
+                function scan() {
+                    if (video.readyState === video.HAVE_ENOUGH_DATA) {
+                        canvas.width = video.videoWidth;
+                        canvas.height = video.videoHeight;
+                        ctx.drawImage(video, 0, 0);
+                        const code = jsQR(ctx.getImageData(0,0,canvas.width,canvas.height).data, canvas.width, canvas.height);
+                        if (code) {
+                            document.getElementById("book-isbn").value = code.data;
+                            getBookInfo();
+                            stream.getTracks().forEach(t => t.stop());
+                            document.body.removeChild(video);
+                        }
+                    }
+                    requestAnimationFrame(scan);
+                }
+                scan();
+            })
+            .catch(err => alert("相機異常：" + err.message));
+    }
+
+    // 查詢書籍
+    window.getBookInfo = function() {
+        const isbn = document.getElementById("book-isbn").value.trim();
+        if (!isbn) { alert("請輸入ISBN"); return; }
+
+        db.collection("books").doc(isbn).get().then(doc => {
+            const infoDom = document.getElementById("book-info");
+            if (doc.exists && doc.data().status === "可借閱") {
+                const book = doc.data();
+                document.getElementById("book-name").textContent = book.name;
+                document.getElementById("book-isbn-show").textContent = book.isbn;
+                infoDom.classList.remove('hidden');
+            } else {
+                infoDom.classList.add('hidden');
+                alert("此書不可借閱");
+            }
+        });
+    }
+
+    // 確認借書
+    window.confirmBorrow = function() {
+        const isbn = document.getElementById("book-isbn-show").textContent;
+        db.collection("users").doc(currentUser).get().then(userDoc => {
+            const user = userDoc.data();
+            if (user.borrowedBooks.length >= 3) { alert("已達借書上限"); return; }
+            if (user.borrowedBooks.some(item => item.isbn === isbn)) { alert("已借過此書"); return; }
+
+            const borrowDate = new Date().getTime();
+            user.borrowedBooks.push({ isbn, borrowDate });
+            db.collection("users").doc(currentUser).update({ borrowedBooks: user.borrowedBooks });
+            db.collection("books").doc(isbn).update({ status: "已借出" });
+            alert("借書成功");
+            document.getElementById("book-info").classList.add('hidden');
+            showPage("page-mybooks");
+        });
+    }
+
+    // 我的借書
+    window.getMyBooks = function() {
+        const tbody = document.getElementById("my-books-body");
+        db.collection("users").doc(currentUser).get().then(userDoc => {
+            const borrowed = userDoc.data().borrowedBooks;
+            if (borrowed.length === 0) {
+                tbody.innerHTML = "<tr><td colspan='6' style='text-align:center; color:#64748b;'>尚未借書</td></tr>";
+                return;
+            }
+
+            tbody.innerHTML = "";
+            borrowed.forEach(item => {
+                db.collection("books").doc(item.isbn).get().then(bookDoc => {
+                    const book = bookDoc.data();
+                    const borrowDate = new Date(item.borrowDate);
+                    const dueDate = new Date(item.borrowDate + BORROW_DAYS * 86400000);
+                    const now = new Date();
+                    const diffDays = Math.ceil((dueDate - now)/86400000);
+                    const overdueDays = diffDays < 0 ? Math.abs(diffDays) : 0;
+                    const fee = overdueDays * OVERDUE_FEE_PER_DAY;
+
+                    const formatDate = d => `${d.getFullYear()}-${(d.getMonth()+1).toString().padStart(2,'0')}-${d.getDate().toString().padStart(2,'0')}`;
+                    
+                    tbody.innerHTML += `
+                        <tr>
+                            <td>${book.name}</td>
+                            <td>${book.isbn}</td>
+                            <td>${formatDate(borrowDate)}</td>
+                            <td>${formatDate(dueDate)}</td>
+                            <td>${diffDays > 0 ? diffDays + "天" : "<span class='overdue'>逾期" + overdueDays + "天</span>"}</td>
+                            <td>${fee > 0 ? fee + "$" : "0$"}</td>
+                        </tr>
+                    `;
+                });
+            });
+        });
+    }
+
+    // 加載未還書籍（還書頁）
+    window.loadUnreturnedBooks = function() {
+        const tbody = document.getElementById("return-books-body");
+        db.collection("users").doc(currentUser).get().then(userDoc => {
+            const borrowed = userDoc.data().borrowedBooks;
+            if (borrowed.length === 0) {
+                tbody.innerHTML = "<tr><td colspan='4' style='text-align:center; color:#64748b;'>無未還書籍</td></tr>";
+                return;
+            }
+
+            tbody.innerHTML = "";
+            borrowed.forEach(item => {
+                db.collection("books").doc(item.isbn).get().then(bookDoc => {
+                    const book = bookDoc.data();
+                    const dueDate = new Date(item.borrowDate + BORROW_DAYS * 86400000);
+                    const overdue = new Date() > dueDate ? "<span class='overdue'>逾期</span>" : "正常";
+                    
+                    tbody.innerHTML += `
+                        <tr>
+                            <td>${book.name}</td>
+                            <td>${book.isbn}</td>
+                            <td>${overdue}</td>
+                            <td><button class="btn btn-warning" onclick="confirmReturn('${item.isbn}')">歸還</button></td>
+                        </tr>
+                    `;
+                });
+            });
+        });
+    }
+
+    // 確認還書
+    window.confirmReturn = function(isbn) {
+        db.collection("users").doc(currentUser).get().then(userDoc => {
+            const user = userDoc.data();
+            const newBorrowed = user.borrowedBooks.filter(item => item.isbn !== isbn);
+            db.collection("users").doc(currentUser).update({ borrowedBooks: newBorrowed });
+            db.collection("books").doc(isbn).update({ status: "可借閱" });
+            alert("還書成功");
+            loadUnreturnedBooks();
+        });
+    }
+
+    // 搜尋書籍
+    window.searchBook = function() {
+        const key = document.getElementById("search-key").value.trim();
+        const tbody = document.getElementById("search-result-body");
+        if (!key) { 
+            tbody.innerHTML = "<tr><td colspan='3' style='text-align:center; color:#64748b;'>請輸入搜尋內容</td></tr>";
+            return; 
+        }
+
+        db.collection("books").doc(key).get().then(doc => {
+            if (doc.exists) {
+                const book = doc.data();
+                tbody.innerHTML = `
+                    <tr>
+                        <td>${book.name}</td>
+                        <td>${book.isbn}</td>
+                        <td>${book.status}</td>
+                    </tr>
+                `;
+            } else {
+                tbody.innerHTML = "<tr><td colspan='3' style='text-align:center; color:#64748b;'>未找到書籍</td></tr>";
+            }
+        });
+    }
+</script>
+</body>
+</html>
